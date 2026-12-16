@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Снежный шар: Дон Кихот из Ла-Манчи</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg-dark: #1f1610;
+      --wood-light: #c69260;
+      --wood-mid: #9c6b3f;
+      --wood-dark: #5d3c20;
+      --win-glow: #f5bc6c;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: linear-gradient(180deg, #3a2719 0%, #261910 62%, #1a110b 100%);
+    }
+
+    canvas#scene {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    #controls {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(24, 15, 10, 0.74);
+      border: 1px solid rgba(255, 224, 178, 0.24);
+      backdrop-filter: blur(10px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .icon-btn {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 226, 185, 0.28);
+      background: rgba(255, 236, 209, 0.12);
+      color: #ffebd2;
+      font-size: 20px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+    }
+
+    .icon-btn:hover:not(:disabled) {
+      background: rgba(255, 236, 209, 0.24);
+      border-color: rgba(255, 226, 185, 0.55);
+      transform: translateY(-1px);
+    }
+
+    .icon-btn:active:not(:disabled) {
+      transform: scale(0.94);
+    }
+
+    .icon-btn.active {
+      background: rgba(245, 188, 108, 0.38);
+      border-color: rgba(255, 214, 145, 0.88);
+    }
+
+    .icon-btn:disabled {
+      opacity: 0.3;
+      cursor: default;
+    }
+
+    #manual-files {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene"></canvas>
+
+    <div id="controls">
+      <button id="btn-step" class="icon-btn" type="button" aria-label="next">➕</button>
+      <button id="btn-rake" class="icon-btn" type="button" aria-label="rake" disabled>🧹</button>
+      <button id="btn-smooth" class="icon-btn" type="button" aria-label="smooth" disabled>↺</button>
+      <button id="btn-reset" class="icon-btn" type="button" aria-label="reset">🔄</button>
+      <button id="btn-upload" class="icon-btn" type="button" aria-label="upload">📂</button>
+    </div>
+
+    <input id="manual-files" type="file" accept="image/*" multiple />
+  </div>
+
+  <script>
+    /**
+     * Снежный шар: Дон Кихот из Ла-Манчи
+     * Однофайловая интерактивная сборка: все изображения загружаются напрямую из корня репозитория (без папки assets/).
+     */
+    const ASSET_KEYS = [
+      "workshop_bg",
+      "stand",
+      "nameplate",
+      "order_emblem",
+      "sand_base",
+      "rake",
+      "pouch",
+      "windmill_tower",
+      "windmill_blades",
+      "don_quixote",
+      "sancho",
+      "olive_trees",
+      "globe_hands"
+    ];
+
+    // Кандидаты файлов строго в корневой директории рядом с index.html
+    const ASSET_CANDIDATES = {
+      workshop_bg: ["workshop_bg.jpg", "workshop_bg.jpeg", "workshop_bg.png"],
+      stand: ["stand.jpg", "stand.jpeg", "stand.png"],
+      nameplate: ["nameplate.jpg", "nameplate.jpeg", "nameplate.png"],
+      order_emblem: ["order_emblem.jpg", "order_emblem.jpeg", "order_emblem.png"],
+      sand_base: ["sand_base.jpg", "sand_base.jpeg", "sand_base.png"],
+      rake: ["rake.jpg", "rake.jpeg", "rake.png"],
+      pouch: ["pouch.jpg", "pouch.jpeg", "pouch.png"],
+      windmill_tower: ["windmill_tower.jpg", "windmill_tower.jpeg", "windmill_tower.png"],
+      windmill_blades: ["windmill_blades.jpg", "windmill_blades.jpeg", "windmill_blades.png"],
+      don_quixote: ["don_quixote.jpg", "don_quixote.jpeg", "don_quixote.png"],
+      sancho: ["Sancho.jpg", "sancho.jpg", "Sancho.jpeg", "sancho.jpeg", "Sancho.png", "sancho.png"],
+      olive_trees: ["olive_trees.jpg", "olive_trees.jpeg", "olive_trees.png"],
+      globe_hands: ["globe_hands.jpeg", "globe_hands.jpg", "globe_hands.png", "globe_hands1.jpg", "glass_dome.jpg"]
+    };
+
+    const TOTAL_STEPS = 10;
+
+    // Порядок появления слоёв на шагах 1..10
+    const STEP_LAYERS = {
+      1: ["stand"],
+      2: ["nameplate"],
+      3: ["order_emblem"],
+      4: ["sand_base"],
+      5: ["rake"],
+      6: ["pouch"],
+      7: ["windmill_tower", "windmill_blades"],
+      8: ["don_quixote", "sancho"],
+      9: ["olive_trees"],
+      10: ["globe_hands"]
+    };
+
+    // Позиционирование и параметры обрезки белого фона для каждого слоя
+    const LAYER_LAYOUT = {
+      stand:           { cx: 0.50, cy: 0.79,  w: 0.44,  h: 0.16,  cutout: false },
+      nameplate:       { cx: 0.50, cy: 0.80,  w: 0.18,  h: 0.055, cutout: true },
+      order_emblem:    { cx: 0.50, cy: 0.855, w: 0.065, h: 0.065, cutout: true },
+      sand_base:       { cx: 0.50, cy: 0.65,  w: 0.34,  h: 0.12,  cutout: true },
+      rake:            { cx: 0.62, cy: 0.66,  w: 0.11,  h: 0.11,  cutout: true },
+      pouch:           { cx: 0.36, cy: 0.67,  w: 0.095, h: 0.095, cutout: true },
+      windmill_tower:  { cx: 0.56, cy: 0.47,  w: 0.14,  h: 0.25,  cutout: true },
+      windmill_blades: { cx: 0.535, cy: 0.41, w: 0.16,  h: 0.16,  cutout: true, pivot: [0.535, 0.41], spins: true },
+      don_quixote:     { cx: 0.44, cy: 0.55,  w: 0.12,  h: 0.18,  cutout: true },
+      sancho:          { cx: 0.52, cy: 0.58,  w: 0.10,  h: 0.15,  cutout: true },
+      olive_trees:     { cx: 0.41, cy: 0.49,  w: 0.14,  h: 0.14,  cutout: true },
+      globe_hands:     { cx: 0.50, cy: 0.53,  w: 0.47,  h: 0.56,  cutout: true }
+    };
+
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+
+    const sandCanvas = document.createElement("canvas");
+    const sandCtx = sandCanvas.getContext("2d");
+
+    const btnStep = document.getElementById("btn-step");
+    const btnRake = document.getElementById("btn-rake");
+    const btnSmooth = document.getElementById("btn-smooth");
+    const btnReset = document.getElementById("btn-reset");
+    const btnUpload = document.getElementById("btn-upload");
+    const fileInput = document.getElementById("manual-files");
+
+    const rawImages = {};
+    const processedImages = {};
+
+    let step = 0;
+    let rakeEnabled = false;
+    let isRaking = false;
+    let bladeAngle = 0;
+    let shakePower = 0;
+    let lastPointer = null;
+    let particles = [];
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      sandCanvas.width = Math.max(300, Math.floor(w * 0.4));
+      sandCanvas.height = Math.max(120, Math.floor(h * 0.15));
+    }
+
+    window.addEventListener("resize", resize);
+
+    /**
+     * Удаление светлого/белого фона у спрайтов с мягким сглаживанием краёв
+     */
+    function removeWhiteBackground(img) {
+      try {
+        const off = document.createElement("canvas");
+        off.width = img.naturalWidth || img.width;
+        off.height = img.naturalHeight || img.height;
+        const octx = off.getContext("2d");
+        octx.drawImage(img, 0, 0);
+
+        const imageData = octx.getImageData(0, 0, off.width, off.height);
+        const data = imageData.data;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const minC = Math.min(r, g, b);
+          const maxC = Math.max(r, g, b);
+          const sat = maxC - minC;
+
+          if (minC > 232 && sat < 24) {
+            data[i + 3] = 0;
+          } else if (minC > 210 && sat < 28) {
+            const alphaFactor = (232 - minC) / 22;
+            data[i + 3] = Math.max(0, Math.min(255, Math.floor(data[i + 3] * alphaFactor)));
+          }
+        }
+
+        octx.putImageData(imageData, 0, 0);
+        return off;
+      } catch (err) {
+        return img;
+      }
+    }
+
+    function registerImage(key, img) {
+      rawImages[key] = img;
+      const layout = LAYER_LAYOUT[key];
+      processedImages[key] = layout && layout.cutout ? removeWhiteBackground(img) : img;
+    }
+
+    function tryLoadList(key, urls, idx = 0) {
+      if (idx >= urls.length) return;
+      const img = new Image();
+      img.onload = () => {
+        if (!processedImages[key]) {
+          registerImage(key, img);
+        }
+      };
+      img.onerror = () => {
+        tryLoadList(key, urls, idx + 1);
+      };
+      img.src = urls[idx];
+    }
+
+    function loadAssetsFromRepoRoot() {
+      ASSET_KEYS.forEach((key) => {
+        const candidates = ASSET_CANDIDATES[key] || [];
+        tryLoadList(key, candidates, 0);
+      });
+    }
+
+    function matchKeyByFilename(filename) {
+      const clean = filename.toLowerCase().replace(/\.[^.]+$/, "").replace(/[^a-z0-9]/g, "");
+      if (clean.includes("workshop")) return "workshop_bg";
+      if (clean.includes("stand")) return "stand";
+      if (clean.includes("nameplate")) return "nameplate";
+      if (clean.includes("order") || clean.includes("emblem")) return "order_emblem";
+      if (clean.includes("sand")) return "sand_base";
+      if (clean.includes("rake")) return "rake";
+      if (clean.includes("pouch")) return "pouch";
+      if (clean.includes("tower")) return "windmill_tower";
+      if (clean.includes("blade")) return "windmill_blades";
+      if (clean.includes("quixote") || clean.includes("don")) return "don_quixote";
+      if (clean.includes("sancho")) return "sancho";
+      if (clean.includes("olive") || clean.includes("tree")) return "olive_trees";
+      if (clean.includes("globe") || clean.includes("hand") || clean.includes("dome")) return "globe_hands";
+      return null;
+    }
+
+    btnUpload.addEventListener("click", (e) => {
+      e.stopPropagation();
+      fileInput.click();
+    });
+
+    fileInput.addEventListener("change", (e) => {
+      const files = Array.from(e.target.files || []);
+      files.forEach((file) => {
+        const key = matchKeyByFilename(file.name);
+        if (!key) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => registerImage(key, img);
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+      fileInput.value = "";
+    });
+
+    function spawnSnow(count = 45) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const cx = w * 0.5;
+      const cy = h * 0.52;
+      const radius = Math.min(w, h) * 0.22;
+
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.sqrt(Math.random()) * radius * 0.88;
+        particles.push({
+          x: cx + Math.cos(angle) * dist,
+          y: cy + Math.sin(angle) * dist * 0.85,
+          vx: (Math.random() - 0.5) * 1.8,
+          vy: -0.6 - Math.random() * 1.8,
+          r: 1.5 + Math.random() * 2.5,
+          life: 1
+        });
+      }
+    }
+
+    function advanceStep() {
+      if (step < TOTAL_STEPS) {
+        step += 1;
+        if (step >= 4) {
+          btnRake.disabled = false;
+          btnSmooth.disabled = false;
+        }
+        if (step === TOTAL_STEPS) {
+          spawnSnow(65);
+        }
+        updateButtons();
+      } else {
+        shakePower = Math.min(1, shakePower + 0.75);
+        spawnSnow(55);
+      }
+    }
+
+    function resetAssembly() {
+      step = 0;
+      rakeEnabled = false;
+      isRaking = false;
+      shakePower = 0;
+      particles = [];
+      sandCtx.clearRect(0, 0, sandCanvas.width, sandCanvas.height);
+      btnRake.classList.remove("active");
+      btnRake.disabled = true;
+      btnSmooth.disabled = true;
+      updateButtons();
+    }
+
+    function smoothSand() {
+      sandCtx.clearRect(0, 0, sandCanvas.width, sandCanvas.height);
+    }
+
+    function updateButtons() {
+      btnStep.textContent = step >= TOTAL_STEPS ? "✨" : "➕";
+    }
+
+    btnStep.addEventListener("click", (e) => {
+      e.stopPropagation();
+      advanceStep();
+    });
+
+    btnRake.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (step < 4) return;
+      rakeEnabled = !rakeEnabled;
+      btnRake.classList.toggle("active", rakeEnabled);
+    });
+
+    btnSmooth.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (step < 4) return;
+      smoothSand();
+    });
+
+    btnReset.addEventListener("click", (e) => {
+      e.stopPropagation();
+      resetAssembly();
+    });
+
+    function drawFurrow(x, y) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const sx = ((x - w * 0.33) / (w * 0.34)) * sandCanvas.width;
+      const sy = ((y - h * 0.59) / (h * 0.12)) * sandCanvas.height;
+
+      if (sx >= 0 && sx <= sandCanvas.width && sy >= 0 && sy <= sandCanvas.height) {
+        sandCtx.save();
+        sandCtx.strokeStyle = "rgba(112, 72, 34, 0.38)";
+        sandCtx.lineWidth = 3;
+        sandCtx.lineCap = "round";
+        sandCtx.beginPath();
+        sandCtx.moveTo(sx - 6, sy);
+        sandCtx.lineTo(sx + 6, sy);
+        sandCtx.stroke();
+        sandCtx.restore();
+      }
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      lastPointer = { x: e.clientX, y: e.clientY };
+      if (rakeEnabled && step >= 4) {
+        isRaking = true;
+        drawFurrow(e.clientX, e.clientY);
+      } else {
+        advanceStep();
+      }
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!lastPointer) return;
+      const dx = e.clientX - lastPointer.x;
+      const dy = e.clientY - lastPointer.y;
+      const speed = Math.hypot(dx, dy);
+
+      if (isRaking && rakeEnabled && step >= 4) {
+        drawFurrow(e.clientX, e.clientY);
+      } else if (step >= TOTAL_STEPS && speed > 14) {
+        shakePower = Math.min(1, shakePower + speed * 0.0025);
+        if (Math.random() < 0.45) spawnSnow(4);
+      }
+
+      lastPointer = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener("pointerup", () => {
+      isRaking = false;
+      lastPointer = null;
+    });
+
+    /**
+     * Запасной тёплый фон мастерской с окном, верстаком и пунктирным овалом для подставки
+     */
+    function drawWorkshopFallback(w, h) {
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, "#432d1c");
+      grad.addColorStop(0.62, "#2c1d12");
+      grad.addColorStop(1, "#1a1009");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      const winW = Math.min(w * 0.14, 150);
+      const winH = Math.min(h * 0.22, 180);
+      const winX = w * 0.56;
+      const winY = h * 0.14;
+      ctx.fillStyle = "rgba(245, 188, 108, 0.22)";
+      ctx.fillRect(winX, winY, winW, winH);
+      ctx.strokeStyle = "rgba(255, 224, 178, 0.25)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(winX, winY, winW, winH);
+
+      const benchTop = h * 0.64;
+      const benchGrad = ctx.createLinearGradient(0, benchTop, 0, h);
+      benchGrad.addColorStop(0, "#8f5f35");
+      benchGrad.addColorStop(1, "#4a2e17");
+      ctx.fillStyle = benchGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, benchTop);
+      ctx.lineTo(w, benchTop);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(255, 222, 175, 0.22)";
+      ctx.setLineDash([7, 7]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(w * 0.5, h * 0.78, Math.min(w, h) * 0.22, Math.min(w, h) * 0.06, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    function getActiveLayerKeys() {
+      const list = [];
+      for (let s = 1; s <= step; s++) {
+        (STEP_LAYERS[s] || []).forEach((k) => list.push(k));
+      }
+      return list;
+    }
+
+    function render() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      const shakeX = shakePower > 0.01 ? Math.sin(performance.now() * 0.05) * shakePower * 8 : 0;
+      const shakeY = shakePower > 0.01 ? Math.cos(performance.now() * 0.07) * shakePower * 4 : 0;
+
+      ctx.save();
+      ctx.translate(shakeX, shakeY);
+
+      if (processedImages.workshop_bg) {
+        const bg = processedImages.workshop_bg;
+        const scale = Math.max(w / bg.width, h / bg.height);
+        const dw = bg.width * scale;
+        const dh = bg.height * scale;
+        ctx.drawImage(bg, (w - dw) * 0.5, (h - dh) * 0.5, dw, dh);
+      } else {
+        drawWorkshopFallback(w, h);
+      }
+
+      const activeKeys = getActiveLayerKeys();
+      const baseScale = Math.min(w, h);
+
+      activeKeys.forEach((key) => {
+        const img = processedImages[key];
+        const cfg = LAYER_LAYOUT[key];
+        if (!img || !cfg) return;
+
+        const aspect = img.width / Math.max(1, img.height);
+        let drawW = baseScale * cfg.w * 1.45;
+        let drawH = drawW / aspect;
+        const maxH = baseScale * cfg.h * 1.9;
+        if (drawH > maxH) {
+          drawH = maxH;
+          drawW = drawH * aspect;
+        }
+
+        const cx = w * cfg.cx;
+        const cy = h * cfg.cy;
+
+        ctx.save();
+        if (cfg.spins && step >= 7) {
+          const px = w * cfg.pivot[0];
+          const py = h * cfg.pivot[1];
+          ctx.translate(px, py);
+          ctx.rotate(bladeAngle);
+          ctx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+        } else {
+          ctx.drawImage(img, cx - drawW * 0.5, cy - drawH * 0.5, drawW, drawH);
+        }
+        ctx.restore();
+
+        if (key === "sand_base") {
+          ctx.drawImage(sandCanvas, w * 0.33, h * 0.59, w * 0.34, h * 0.12);
+        }
+      });
+
+      if (step >= 7) {
+        bladeAngle += 0.015 + shakePower * 0.05;
+      }
+
+      if (particles.length > 0) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx + Math.sin(performance.now() * 0.004 + i) * 0.4;
+          p.y += p.vy;
+          p.vy += 0.045;
+          p.life -= 0.008;
+
+          if (p.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.fillStyle = "#fff7e6";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      shakePower *= 0.94;
+      ctx.restore();
+      requestAnimationFrame(render);
+    }
+
+    window.onload = function () {
+      resize();
+      loadAssetsFromRepoRoot();
+      updateButtons();
+      render();
+    };
+  </script>
+</body>
+</html>
